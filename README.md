@@ -91,6 +91,10 @@ Eles rodam no GitHub a cada mudança, junto com a montagem da tela. **A busca co
 | `src/`, `index.html`, `vite.config.js` | o que monta a tela |
 | `tests/` | os testes |
 
+## Sobre o projeto
+
+Projeto pessoal, construído com apoio de IA (Claude Code) como par de programação: por isso alguns commits o trazem como autor ou coautor.
+
 ## Licença
 
 MIT
