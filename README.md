@@ -1,130 +1,96 @@
-# 🛒 Monitor de Preços
+# Garimpo: comparador de preços com chat de IA
 
-Comparador de preços inteligente com chat IA para **8 lojas brasileiras** — disponível em versão web (React) e terminal (Python).
+O **Garimpo** (antes "Monitor de Preços") procura o preço de um produto em **8 lojas brasileiras** conversando com o Claude, que pesquisa na
+internet. Tem uma versão **com tela** (React) e uma **de terminal** (Python).
 
-## ✨ Funcionalidades
+**Lojas:** Mercado Livre · Amazon Brasil · Magazine Luiza · Americanas · Shopee · Casas Bahia · Kabum · AliExpress
 
-| Feature | Web | Terminal |
+## De onde vêm os preços
+
+**Não há integração com as lojas.** A IA pesquisa na internet, lê as páginas e devolve o que encontrou. Ela pode errar, pegar um preço
+antigo ou não achar uma loja. Confira na loja antes de comprar.
+
+O que dá para conferir sem confiar na IA é conferido no código:
+
+- só entram as 8 lojas, e só com um preço que faça sentido;
+- o link precisa ser do site daquela loja. Endereço que só imita o da loja é descartado, e a oferta fica sem o botão;
+- nenhum texto das páginas vira código na tela, no terminal ou no e-mail. A IA também recebe a instrução de não obedecer ao que estiver
+  escrito nelas, mas isso não é garantia.
+
+| O que faz | Tela | Terminal |
 |---|:---:|:---:|
-| Chat com IA (pede detalhes se necessário) | ✅ | ✅ |
-| Busca em 8 lojas simultâneas | ✅ | ✅ |
-| Filtro por loja e frete grátis | ✅ | — |
-| Favoritos (até 5 itens) | ✅ | ✅ |
-| Histórico de buscas | ✅ | ✅ |
-| Alertas de queda de preço | ✅ (UI) | ✅ (e-mail real) |
-| Gráfico de variação de preço | ✅ | — |
-| 3 temas: Dark / Light / Noturno | ✅ | — |
+| Chat com IA, que pergunta o que falta antes de pesquisar | ✅ | ✅ |
+| Preços do menor para o maior, com a economia | ✅ | ✅ |
+| Filtro por loja e "só frete grátis" | ✅ | — |
+| Comparação em barras e preços das suas buscas anteriores | ✅ | — |
+| Favoritos (até 5), histórico (20) e alertas, guardados | ✅ | ✅ |
+| Aviso quando uma busca nova acha o preço alvo | na tela | no terminal e por e-mail |
+| Temas Escuro, Claro e Noturno | ✅ | — |
 
-**Lojas monitoradas:** Mercado Livre · Amazon Brasil · Magazine Luiza · Americanas · Shopee · Casas Bahia · Kabum · AliExpress
+O alerta só é conferido quando você faz uma busca: nada roda sozinho.
 
----
+## Antes de começar
 
-## 🚀 Versão Web (React)
-
-### Pré-requisitos
-- Node.js 18+
-- Chave da API Anthropic
-
-### Setup
+Você precisa do Python 3.12 e de uma chave da API da Anthropic. **Cada busca é cobrada na sua conta.** Para gastar menos, troque o `MODELO`
+por `claude-sonnet-5-5` no começo de `monitor_preco.py` e de `MonitorPreco.jsx`.
 
 ```bash
-npm create vite@latest monitor-preco -- --template react
-cd monitor-preco
-npm install recharts
+pip install -r requirements.txt
 ```
 
-Substitua o conteúdo de `src/App.jsx` pelo arquivo `MonitorPreco.jsx`.
+Copie `.env.example` para `.env` e preencha a `ANTHROPIC_API_KEY`. O `.env` nunca vai para o Git.
+
+## Versão com tela
+
+Precisa também do Node 18 ou mais novo, só para montar a tela:
 
 ```bash
-npm run dev
+npm ci
+npm run build              # uma vez
+python servidor.py         # abre http://127.0.0.1:8780
 ```
 
-> **Nota:** A chave da API Anthropic precisa estar configurada no proxy ou variável de ambiente do servidor. Em produção, nunca exponha a chave no frontend.
+A chave não chega ao navegador: a tela fala com o `servidor.py`, e só ele fala com a Anthropic. Ele atende apenas este computador e recusa
+pedidos de outros sites.
 
----
+O `MonitorPreco.jsx` também roda sozinho como **artefato no Claude.ai**: cole o arquivo numa conversa e peça para abrir.
 
-## 🖥️ Versão Terminal (Python)
-
-### Pré-requisitos
-
-```bash
-pip install anthropic
-```
-
-### Configuração
-
-```bash
-# Obrigatório
-export ANTHROPIC_API_KEY="sk-ant-..."
-
-# Opcional — para alertas por e-mail reais
-export SMTP_HOST="smtp.gmail.com"
-export SMTP_PORT="587"
-export SMTP_USER="seuemail@gmail.com"
-export SMTP_PASS="sua_senha_de_app"
-```
-
-### Executar
+## Versão de terminal
 
 ```bash
 python monitor_preco.py
 ```
 
-### Comandos disponíveis no terminal
-
-| Comando | Descrição |
+| Comando | O que faz |
 |---|---|
-| `/historico` | Ver buscas anteriores |
-| `/favoritos` | Ver produtos favoritos |
-| `/favoritar` | Favoritar último resultado |
-| `/add-alerta` | Criar alerta de preço |
-| `/alertas` | Listar alertas ativos |
-| `/remover-fav <n>` | Remover favorito pelo número |
-| `/sair` | Encerrar o programa |
+| `/historico`, `/favoritos`, `/alertas` | mostra as listas |
+| `/favoritar` | guarda o menor preço da última busca |
+| `/add-alerta` | cria um alerta (produto, loja, preço alvo e e-mail, se quiser) |
+| `/remover-fav <n>`, `/remover-alerta <n>` | tira um item da lista |
+| `/nova` | começa outra conversa |
+| `/ajuda`, `/sair` | ajuda e sair |
 
----
+As listas ficam em `~/.garimpo.json`, na sua pasta de usuário. Para o alerta por e-mail, preencha `SMTP_*` no `.env`. No Gmail, use uma *senha
+de app*.
 
-## 📁 Estrutura do Projeto
+## Testes
 
-```
-monitor-preco/
-├── src/
-│   └── MonitorPreco.jsx    # Versão web
-├── monitor_preco.py        # Versão terminal
-├── requirements.txt
-├── .env.example
-├── .gitignore
-└── README.md
+```bash
+python -m unittest discover -s tests -t .      # sem internet e sem chave
 ```
 
-## 📋 requirements.txt
+Eles rodam no GitHub a cada mudança, junto com a montagem da tela. **A busca com a API de verdade não é testada:** ela custa.
 
-```
-anthropic>=0.25.0
-```
+## Arquivos
 
-## 🔒 .gitignore
+| Arquivo | O que é |
+|---|---|
+| `monitor_preco.py` | a conversa com a IA, as conferências e a versão de terminal |
+| `servidor.py` | a tela no seu computador, com a chave protegida |
+| `MonitorPreco.jsx` | a tela |
+| `src/`, `index.html`, `vite.config.js` | o que monta a tela |
+| `tests/` | os testes |
 
-```
-.env
-node_modules/
-dist/
-__pycache__/
-*.pyc
-```
-
----
-
-## 🤖 Como funciona a IA
-
-O chat usa o modelo **Claude** com ferramenta de **busca web em tempo real**:
-
-1. Se o produto for vago → pede mais detalhes (marca, modelo, tamanho, cor)
-2. Com detalhes suficientes → busca em todas as 8 lojas simultaneamente
-3. Retorna preços, parcelamentos, links e frete grátis
-
----
-
-## 📄 Licença
+## Licença
 
 MIT
