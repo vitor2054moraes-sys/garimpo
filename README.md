@@ -14,7 +14,8 @@ O que dá para conferir sem confiar na IA é conferido no código:
 
 - só entram as 8 lojas, e só com um preço que faça sentido;
 - o link precisa ser do site daquela loja. Endereço que só imita o da loja é descartado, e a oferta fica sem o botão;
-- as ordens escritas dentro das páginas são ignoradas, e nenhum texto delas vira código na tela, no terminal ou no e-mail.
+- nenhum texto das páginas vira código na tela, no terminal ou no e-mail. A IA também recebe a instrução de não obedecer ao que estiver
+  escrito nelas, mas isso não é garantia.
 
 | O que faz | Tela | Terminal |
 |---|:---:|:---:|
