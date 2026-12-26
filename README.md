@@ -1,88 +1,94 @@
-# Garimpo — comparador de preços com chat de IA
+# Garimpo: comparador de preços com chat de IA
 
-**Garimpo** (antes "Monitor de Preços") procura o preço de um produto em **8 lojas brasileiras** conversando com o
-Claude, que pesquisa na internet. O nome vem de "garimpar": procurar com calma até achar o melhor preço.
-Tem duas versões: **com tela** (React) e **de terminal** (Python).
+O **Garimpo** (antes "Monitor de Preços") procura o preço de um produto em **8 lojas brasileiras** conversando com o Claude, que pesquisa na
+internet. Tem uma versão **com tela** (React) e uma **de terminal** (Python).
 
 **Lojas:** Mercado Livre · Amazon Brasil · Magazine Luiza · Americanas · Shopee · Casas Bahia · Kabum · AliExpress
 
+## De onde vêm os preços
+
+**Não há integração com as lojas.** A IA pesquisa na internet, lê as páginas e devolve o que encontrou. Ela pode errar, pegar um preço
+antigo ou não achar uma loja. Confira na loja antes de comprar.
+
+O que dá para conferir sem confiar na IA é conferido no código:
+
+- só entram as 8 lojas, e só com um preço que faça sentido;
+- o link precisa ser do site daquela loja. Endereço que só imita o da loja é descartado, e a oferta fica sem o botão;
+- as ordens escritas dentro das páginas são ignoradas, e nenhum texto delas vira código na tela, no terminal ou no e-mail.
+
 | O que faz | Tela | Terminal |
 |---|:---:|:---:|
-| Chat com IA (pergunta o que falta antes de pesquisar) | ✅ | ✅ |
-| Preços nas 8 lojas, do menor para o maior, com a economia | ✅ | ✅ |
+| Chat com IA, que pergunta o que falta antes de pesquisar | ✅ | ✅ |
+| Preços do menor para o maior, com a economia | ✅ | ✅ |
 | Filtro por loja e "só frete grátis" | ✅ | — |
 | Comparação em barras e preços das suas buscas anteriores | ✅ | — |
-| Favoritos (até 5), histórico (20) e alertas — guardados | ✅ | ✅ |
-| Aviso quando o preço chega no alvo | na tela | no terminal e por e-mail |
+| Favoritos (até 5), histórico (20) e alertas, guardados | ✅ | ✅ |
+| Aviso quando uma busca nova acha o preço alvo | na tela | no terminal e por e-mail |
 | Temas Escuro, Claro e Noturno | ✅ | — |
 
-## Versão com tela (`MonitorPreco.jsx`)
+O alerta só é conferido quando você faz uma busca: nada roda sozinho.
 
-Foi feita para rodar como **artefato no Claude.ai**: cole o arquivo numa conversa e peça para abrir como artefato.
-Lá a pesquisa funciona sem chave no código.
+## Antes de começar
 
-> Fora do Claude.ai, **não** coloque a chave da API no navegador: qualquer pessoa que abrir a página consegue lê-la.
-> Para usar no seu computador, prefira a versão de terminal.
-
-## Versão de terminal (`monitor_preco.py`)
+Você precisa do Python 3.12 e de uma chave da API da Anthropic. **Cada busca é cobrada na sua conta.** Para gastar menos, troque o `MODELO`
+por `claude-sonnet-5-5` no começo de `monitor_preco.py` e de `MonitorPreco.jsx`.
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env          # preencha a ANTHROPIC_API_KEY (e o e-mail, se quiser)
-set -a; . ./.env; set +a      # carrega o .env (Linux/macOS)
+```
+
+Copie `.env.example` para `.env` e preencha a `ANTHROPIC_API_KEY`. O `.env` nunca vai para o Git.
+
+## Versão com tela
+
+Precisa também do Node 18 ou mais novo, só para montar a tela:
+
+```bash
+npm ci
+npm run build              # uma vez
+python servidor.py         # abre http://127.0.0.1:8780
+```
+
+A chave não chega ao navegador: a tela fala com o `servidor.py`, e só ele fala com a Anthropic. Ele atende apenas este computador e recusa
+pedidos de outros sites.
+
+O `MonitorPreco.jsx` também roda sozinho como **artefato no Claude.ai**: cole o arquivo numa conversa e peça para abrir.
+
+## Versão de terminal
+
+```bash
 python monitor_preco.py
 ```
 
 | Comando | O que faz |
 |---|---|
-| `/historico`, `/favoritos`, `/alertas` | Mostra as listas |
-| `/favoritar` | Guarda o menor preço da última busca |
-| `/add-alerta` | Cria um alerta (produto, loja, preço alvo e e-mail opcional) |
-| `/remover-fav <n>`, `/remover-alerta <n>` | Tira um item da lista |
-| `/nova` | Começa outra conversa |
-| `/ajuda`, `/sair` | Ajuda e sair |
+| `/historico`, `/favoritos`, `/alertas` | mostra as listas |
+| `/favoritar` | guarda o menor preço da última busca |
+| `/add-alerta` | cria um alerta (produto, loja, preço alvo e e-mail, se quiser) |
+| `/remover-fav <n>`, `/remover-alerta <n>` | tira um item da lista |
+| `/nova` | começa outra conversa |
+| `/ajuda`, `/sair` | ajuda e sair |
 
-Histórico, favoritos e alertas ficam em `~/.garimpo.json` (só você lê: permissão 600). Para o alerta por e-mail,
-preencha `SMTP_*` no `.env` — no Gmail, com uma *senha de app*.
-
-## O que mudou nesta versão
-
-- **Voltou a funcionar:** o modelo antigo (`claude-sonnet-4-20250514`) foi desligado pela Anthropic em junho de 2026.
-  Agora usa o `claude-opus-5-5` com a busca na internet atual (`web_search_20260209`), retoma buscas longas
-  (quando a API pausa no meio) e, na versão de terminal, tenta um modelo de reserva se o filtro de segurança recusar
-  por engano. Cada busca é cobrada pela API da Anthropic; para gastar cerca de metade, troque `MODELO` por
-  `claude-sonnet-5-5` no começo dos dois arquivos.
-- **Segurança:**
-  - links que não são `http`/`https` (como `javascript:`) são descartados;
-  - o e-mail do alerta escapa o texto que veio da internet (antes dava para injetar HTML) e confere o certificado do
-    servidor de e-mail (antes a senha podia ser capturada no caminho);
-  - códigos de terminal escondidos em texto de página são tirados;
-  - o assistente é instruído a ignorar ordens escritas dentro das páginas e a não inventar preço ou link;
-  - preço e e-mail digitados são conferidos.
-- **Contas certas:**
-  - o "gráfico de 14 dias" mostrava números sorteados; saiu, e no lugar há barras com os preços reais e as suas buscas
-    anteriores;
-  - o alerta da tela disparava com qualquer produto; agora só com o do alerta;
-  - o terminal não manda o mesmo e-mail duas vezes;
-  - a tela não fica em branco quando a API dá erro: mostra o que fazer.
-- **Guardado:** histórico, favoritos e alertas não somem mais ao fechar.
-- **Visual:**
-  - cores lisas, sem degradê, sombra ou desfoque, nem fontes baixadas de fora;
-  - no celular, o painel abre por cima da conversa e as ofertas cabem na tela;
-  - botões de 44 px, rótulos para leitor de tela, abas com setas e janela que fecha com Esc.
-- **Arquivos que o README prometia e faltavam:** `requirements.txt`, `.env.example` e `.gitignore`.
-  Testes da versão de terminal em `tests/`.
+As listas ficam em `~/.garimpo.json`, na sua pasta de usuário. Para o alerta por e-mail, preencha `SMTP_*` no `.env`. No Gmail, use uma *senha
+de app*.
 
 ## Testes
 
 ```bash
-python -m unittest      # não usam a internet nem a API
+python -m unittest discover -s tests -t .      # sem internet e sem chave
 ```
+
+Eles rodam no GitHub a cada mudança, junto com a montagem da tela. **A busca com a API de verdade não é testada:** ela custa.
 
 ## Arquivos
 
-`MonitorPreco.jsx` (versão com tela) · `monitor_preco.py` (versão de terminal) · `tests/` · `requirements.txt` ·
-`.env.example` · `icone.svg`
+| Arquivo | O que é |
+|---|---|
+| `monitor_preco.py` | a conversa com a IA, as conferências e a versão de terminal |
+| `servidor.py` | a tela no seu computador, com a chave protegida |
+| `MonitorPreco.jsx` | a tela |
+| `src/`, `index.html`, `vite.config.js` | o que monta a tela |
+| `tests/` | os testes |
 
 ## Licença
 

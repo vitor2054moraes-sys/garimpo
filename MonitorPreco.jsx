@@ -1,11 +1,13 @@
 // Garimpo — comparador de preços com chat de IA (versão com tela, em React).
-// Feito para rodar como ARTEFATO no Claude.ai: lá o pedido à API vai sem chave no código.
-// Fora dele, um navegador não deve chamar a API direto (a chave ficaria exposta): use a versão de terminal.
+// Roda de dois jeitos, e em nenhum deles a chave da API chega ao navegador:
+// - no seu computador, com `python servidor.py`: a tela fala com ele, e só ele tem a chave;
+// - como ARTEFATO no Claude.ai: lá o pedido à API vai sem chave no código.
 import { useState, useRef, useEffect, useCallback, useId } from "react";
 
 // ─── CONFIGURAÇÃO ─────────────────────────────────────────────────────────────
 const NOME = "Garimpo";
-const API_URL = "https://api.anthropic.com/v1/messages";
+const API_URL = "https://api.anthropic.com/v1/messages"; // só no Claude.ai
+const LOCAL = typeof window !== "undefined" && window.GARIMPO_LOCAL === true; // marcado por src/main.jsx
 const MODELO = "claude-opus-5-5";
 const MAX_CONTINUACOES = 4; // retoma uma busca longa (stop_reason "pause_turn") até 4 vezes
 const MAX_FAVORITOS = 5;
@@ -15,6 +17,18 @@ const LOJAS = [
   "Mercado Livre", "Amazon Brasil", "Magazine Luiza", "Americanas",
   "Shopee", "Casas Bahia", "Kabum", "AliExpress",
 ];
+// O site de cada loja. Link de outro endereço é descartado: a IA pode errar, e uma página pode tentar levar você para uma cópia.
+const SITES = {
+  "Mercado Livre": ["mercadolivre.com.br", "mercadolivre.com"],
+  "Amazon Brasil": ["amazon.com.br"],
+  "Magazine Luiza": ["magazineluiza.com.br", "magalu.com"],
+  "Americanas": ["americanas.com.br"],
+  "Shopee": ["shopee.com.br"],
+  "Casas Bahia": ["casasbahia.com.br"],
+  "Kabum": ["kabum.com.br"],
+  "AliExpress": ["aliexpress.com"],
+};
+const CONFIRA = "Preços lidos pela IA em páginas da internet. Confira na loja antes de comprar.";
 // Só um ponto de cor ao lado do nome (o texto fica na cor do tema, legível em qualquer fundo).
 const COR_LOJA = {
   "Mercado Livre": "#f5d000", "Amazon Brasil": "#ff9900", "Magazine Luiza": "#0086ff", "Americanas": "#d61f26",
@@ -85,6 +99,13 @@ const linkSeguro = (url) => {
   }
 };
 
+// O link, se for do site daquela loja (ou de um endereço dentro dele). Senão, "".
+const linkDaLoja = (loja, url) => {
+  const link = linkSeguro(url);
+  const servidor = link && new URL(link).hostname.replace(/\.$/, "");
+  return (SITES[loja] || []).some((site) => servidor === site || servidor.endsWith(`.${site}`)) ? link : "";
+};
+
 const precoValido = (v) => {
   if (typeof v === "boolean" || v === null || v === "") return null;
   const n = Number(v);
@@ -111,18 +132,18 @@ const acharJson = (texto) => {
   return null;
 };
 
-// Lê e CONFERE o JSON da resposta: loja com nome e preço válido; o resto é descartado.
+// Lê e CONFERE o JSON da resposta: a loja tem de ser uma das 8, com preço válido; o link, do site dela.
 const extrairResultados = (texto) => {
   const dados = acharJson(texto || "");
   if (!dados || !Array.isArray(dados.resultados)) return null;
   const resultados = dados.resultados.slice(0, 30).flatMap((r) => {
     if (!r || typeof r !== "object") return [];
-    const loja = limpar(r.loja, 60);
+    const loja = LOJAS.find((nome) => normalizar(nome) === normalizar(limpar(r.loja, 60)));
     const preco = precoValido(r.preco);
     if (!loja || preco === null) return [];
     return [{
       loja, preco,
-      link: linkSeguro(r.link),
+      link: linkDaLoja(loja, r.link),
       disponivel: r.disponivel !== false,
       frete_gratis: r.frete_gratis === true,
       parcelamento: limpar(r.parcelamento, 120),
@@ -158,15 +179,16 @@ const listaDe = (campoPreco) => (v) =>
 
 // ─── CONVERSA COM O CLAUDE ────────────────────────────────────────────────────
 class ErroApi extends Error {
-  constructor(status) {
-    super(`HTTP ${status}`);
+  constructor(status, mensagem = `HTTP ${status}`) {
+    super(mensagem);
     this.status = status;
   }
 }
 
 const explicarErro = (erro) => {
   const s = erro instanceof ErroApi ? erro.status : 0;
-  if (s === 401 || s === 403) return "Sem acesso à IA por aqui. Abra o Garimpo como artefato no Claude.ai ou use a versão de terminal.";
+  if (LOCAL) return s ? erro.message : "O servidor do Garimpo não respondeu. Veja se `python servidor.py` continua aberto.";
+  if (s === 401 || s === 403) return "Sem acesso à IA por aqui. No seu computador, abra o Garimpo com `python servidor.py`.";
   if (s === 429) return "Muitas buscas seguidas. Espere um minuto e tente de novo.";
   if (s >= 500) return "O serviço está ocupado agora. Tente de novo daqui a pouco.";
   if (s) return `A busca foi recusada (${s}). Tente descrever o produto de outro jeito.`;
@@ -177,6 +199,16 @@ const explicarErro = (erro) => {
 // O histórico guarda só o TEXTO de cada resposta (os resultados brutos da busca são grandes e
 // encareceriam cada pergunta seguinte), sempre do mesmo jeito: só acrescenta, nunca reescreve.
 async function perguntar(historico, pergunta) {
+  if (LOCAL) {
+    const res = await fetch("/api/perguntar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Garimpo": "1" },
+      body: JSON.stringify({ historico, pergunta }),
+    });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok || !dados) throw new ErroApi(res.status || 500, dados?.erro || "O servidor do Garimpo respondeu de um jeito inesperado.");
+    return dados;
+  }
   const base = [...historico, { role: "user", content: pergunta }];
   let blocos = [];
   for (let i = 0; i <= MAX_CONTINUACOES; i++) {
@@ -380,6 +412,7 @@ const Resultados = ({ dados, favoritos, historico, favoritar, alertar }) => {
         </ul>
       )}
       {visiveis.length > 1 && <Comparacao resultados={visiveis} anteriores={anteriores} />}
+      <p className="dica">{CONFIRA}</p>
     </section>
   );
 };

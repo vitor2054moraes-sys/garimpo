@@ -5,8 +5,10 @@ Conversa com o Claude, que pesquisa na internet o preço de um produto em 8 loja
 Guarda histórico, favoritos e alertas (com aviso por e-mail, se você configurar) num arquivo seu.
 
     pip install -r requirements.txt
-    export ANTHROPIC_API_KEY="sk-ant-..."      # ou: ant auth login
-    python monitor_preco.py
+    python monitor_preco.py          # a chave da API fica no arquivo .env (veja .env.example)
+
+Os preços são lidos pela IA em páginas da internet: não há integração com as lojas. O que dá para conferir sem
+confiar nela é conferido aqui: a loja tem de ser uma das 8, e o link tem de ser do site dela.
 """
 
 from __future__ import annotations
@@ -38,11 +40,22 @@ LOJAS = [
     "Mercado Livre", "Amazon Brasil", "Magazine Luiza", "Americanas",
     "Shopee", "Casas Bahia", "Kabum", "AliExpress",
 ]
+# O site de cada loja. Link de outro endereço é descartado: a IA pode errar, e uma página pode tentar levar você para uma cópia.
+SITES = {
+    "Mercado Livre": ["mercadolivre.com.br", "mercadolivre.com"],
+    "Amazon Brasil": ["amazon.com.br"],
+    "Magazine Luiza": ["magazineluiza.com.br", "magalu.com"],
+    "Americanas": ["americanas.com.br"],
+    "Shopee": ["shopee.com.br"],
+    "Casas Bahia": ["casasbahia.com.br"],
+    "Kabum": ["kabum.com.br"],
+    "AliExpress": ["aliexpress.com"],
+}
+CONFIRA = "Preços lidos pela IA em páginas da internet. Confira na loja antes de comprar."
 MODELO = "claude-opus-5-5"
 MAX_CONTINUACOES = 4          # quantas vezes retoma uma busca longa (stop_reason "pause_turn")
 MAX_FAVORITOS = 5
 MAX_HISTORICO = 20
-ARQUIVO_DADOS = Path(os.getenv("GARIMPO_DADOS") or Path.home() / ".garimpo.json")  # vazio = o padrão
 
 # Busca na internet feita pelos servidores da Anthropic (não roda nada no seu computador).
 FERRAMENTA_BUSCA = {
@@ -140,10 +153,28 @@ def limpar_paragrafos(texto, limite: int = 3000) -> str:
 def link_seguro(url) -> str:
     """Só aceita links http/https com endereço (nada de javascript:, file: ou data:)."""
     url = limpar(url, 2000)
-    partes = urlsplit(url)
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return ""
     if partes.scheme not in ("http", "https") or not partes.netloc:
         return ""
     return url
+
+
+def loja_conhecida(nome) -> str:
+    """O nome da loja como está em LOJAS, ou '' se não for uma das 8."""
+    return next((loja for loja in LOJAS if normalizar(loja) == normalizar(limpar(nome, 60))), "")
+
+
+def link_da_loja(loja: str, url) -> str:
+    """O link, se for do site daquela loja (ou de um endereço dentro dele). Senão, ''."""
+    url = link_seguro(url)
+    try:
+        servidor = (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+    return url if any(servidor == site or servidor.endswith("." + site) for site in SITES.get(loja, [])) else ""
 
 
 def preco_valido(valor) -> float | None:
@@ -174,6 +205,17 @@ def ler_preco(texto: str) -> float | None:
     if "," in texto:
         texto = texto.replace(".", "").replace(",", ".")
     return preco_valido(texto)
+
+
+def carregar_env(caminho: Path = Path(__file__).with_name(".env")):
+    """Lê o .env ao lado do programa (NOME=valor). O que já está definido no computador vale mais."""
+    if not caminho.exists():
+        return
+    for linha in caminho.read_text(encoding="utf-8-sig").splitlines():
+        nome, igual, valor = linha.strip().partition("=")
+        valor = valor.strip().strip("\"'")
+        if igual and valor and not nome.startswith("#"):
+            os.environ.setdefault(nome.strip(), valor)
 
 
 def normalizar(texto: str) -> str:
@@ -211,7 +253,7 @@ def _achar_json(texto: str):
 
 
 def extrair_resultados(texto: str) -> dict | None:
-    """Lê e CONFERE o JSON da resposta: cada loja precisa de nome e preço válido; link só http(s)."""
+    """Lê e CONFERE o JSON da resposta: a loja tem de ser uma das 8, com preço válido; o link, do site dela."""
     dados = _achar_json(texto or "")
     if not isinstance(dados, dict) or not isinstance(dados.get("resultados"), list):
         return None
@@ -219,13 +261,13 @@ def extrair_resultados(texto: str) -> dict | None:
     for item in dados["resultados"][:30]:
         if not isinstance(item, dict):
             continue
-        loja, preco = limpar(item.get("loja"), 60), preco_valido(item.get("preco"))
+        loja, preco = loja_conhecida(item.get("loja")), preco_valido(item.get("preco"))
         if not loja or preco is None:
             continue
         resultados.append({
             "loja": loja,
             "preco": preco,
-            "link": link_seguro(item.get("link")),
+            "link": link_da_loja(loja, item.get("link")),
             "disponivel": item.get("disponivel") is not False,
             "frete_gratis": item.get("frete_gratis") is True,
             "parcelamento": limpar(item.get("parcelamento"), 120),
@@ -287,8 +329,8 @@ def perguntar(client, historico: list[dict], pergunta: str) -> Resposta:
 class Dados:
     """Arquivo JSON só seu (permissão 600): os alertas guardam e-mail."""
 
-    def __init__(self, caminho: Path = ARQUIVO_DADOS):
-        self.caminho = Path(caminho)
+    def __init__(self, caminho: Path | None = None):
+        self.caminho = Path(caminho or os.getenv("GARIMPO_DADOS") or Path.home() / ".garimpo.json")
         self.historico: list[dict] = []
         self.favoritos: list[dict] = []
         self.alertas: list[dict] = []
@@ -453,6 +495,7 @@ def mostrar_resultados(resultado: dict):
     if len(resultado["resultados"]) > 1:
         economia = resultado["resultados"][-1]["preco"] - menor
         print(c(f"\n  Economia de até {fmt_brl(economia)} escolhendo o menor preço", C.YELLOW))
+    print(c(f"\n  {CONFIRA}", C.DIM))
     print(c("═" * 62, C.DIM))
 
 
@@ -538,10 +581,11 @@ def explicar_erro(erro: Exception) -> str:
 
 
 def main():
+    carregar_env()
     try:
         client = anthropic.Anthropic()  # lê ANTHROPIC_API_KEY (ou o login do comando "ant")
     except anthropic.AnthropicError:
-        print(c("Defina ANTHROPIC_API_KEY (veja o .env.example) ou rode: ant auth login", C.RED))
+        print(c("Falta a chave da API: copie .env.example para .env e preencha ANTHROPIC_API_KEY.", C.RED))
         sys.exit(1)
 
     dados = Dados()

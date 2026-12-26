@@ -5,6 +5,7 @@
 
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -34,10 +35,11 @@ class ClienteFalso:
 JSON_OK = """Achei em duas lojas.
 ```json
 {"produto": "Fone Exemplo X1", "resultados": [
-  {"loja": "Kabum", "preco": 199.9, "link": "https://exemplo.com/a", "frete_gratis": true},
+  {"loja": "Kabum", "preco": 199.9, "link": "https://www.kabum.com.br/produto/1", "frete_gratis": true},
   {"loja": "Shopee", "preco": "149.5", "link": "javascript:alert(1)", "parcelamento": "3x"},
   {"loja": "Amazon Brasil", "preco": -5},
-  {"loja": "\\u001b[31mAmericanas", "preco": 180}
+  {"loja": "\\u001b[31mAmericanas", "preco": 180, "link": "https://americanas.com.br.promo.exemplo/x"},
+  {"loja": "Loja Inventada", "preco": 1}
 ]}
 ```"""
 
@@ -47,7 +49,8 @@ class TestLeitura(unittest.TestCase):
         r = m.extrair_resultados(JSON_OK)
         self.assertEqual([x["loja"] for x in r["resultados"]], ["Shopee", "Americanas", "Kabum"])
         self.assertEqual(r["resultados"][0]["link"], "", "link javascript: é descartado")
-        self.assertEqual(r["resultados"][2]["link"], "https://exemplo.com/a")
+        self.assertEqual(r["resultados"][2]["link"], "https://www.kabum.com.br/produto/1")
+        self.assertEqual(r["resultados"][1]["link"], "", "endereço que só imita o da loja é descartado")
         self.assertNotIn("\x1b", r["resultados"][1]["loja"], "código de terminal é tirado")
 
     def test_sem_json_ou_json_quebrado(self):
@@ -70,6 +73,36 @@ class TestLeitura(unittest.TestCase):
 
     def test_paragrafos_mantem_linhas_sem_controle(self):
         self.assertEqual(m.limpar_paragrafos("a\x1b[2J\n\n\n\nb\x1b]0;titulo\x07"), "a\n\nb")
+
+
+class TestLojas(unittest.TestCase):
+    def test_link_so_do_site_da_loja(self):
+        for bom in ("https://produto.mercadolivre.com.br/MLB-1", "https://www.mercadolivre.com.br/p/MLB1"):
+            self.assertEqual(m.link_da_loja("Mercado Livre", bom), bom)
+        for ruim in ("https://mercadolivre.com.br.golpe.exemplo/x", "https://golpemercadolivre.com.br/x", "https://www.amazon.com.br/x",
+                     "https://www.mercadolivre.com.br@golpe.exemplo/x", "http://[quebrado", "javascript:alert(1)", None):
+            self.assertEqual(m.link_da_loja("Mercado Livre", ruim), "", ruim)
+
+    def test_as_duas_versoes_usam_a_mesma_lista(self):
+        tela = (Path(m.__file__).with_name("MonitorPreco.jsx")).read_text(encoding="utf-8")
+        bloco = re.search(r"const SITES = (\{.*?\n\});", tela, re.S)[1]
+        self.assertEqual(json.loads(re.sub(r",(\s*[}\]])", r"\1", bloco)), m.SITES)
+        self.assertEqual(set(m.SITES), set(m.LOJAS))
+        self.assertIn(m.CONFIRA, tela)
+        self.assertIn(f'const MODELO = "{m.MODELO}"', tela)
+
+    def test_env_nao_passa_por_cima(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            env = Path(pasta) / ".env"
+            env.write_text('# nota\nGARIMPO_TESTE_A="um"\nGARIMPO_TESTE_B=dois\nGARIMPO_TESTE_C=\n', encoding="utf-8")
+            os.environ["GARIMPO_TESTE_B"] = "antes"
+            try:
+                m.carregar_env(env)
+                self.assertEqual((os.environ["GARIMPO_TESTE_A"], os.environ["GARIMPO_TESTE_B"]), ("um", "antes"))
+                self.assertNotIn("GARIMPO_TESTE_C", os.environ)
+            finally:
+                for nome in ("GARIMPO_TESTE_A", "GARIMPO_TESTE_B"):
+                    os.environ.pop(nome, None)
 
 
 class TestConversa(unittest.TestCase):
